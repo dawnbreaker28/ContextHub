@@ -1,30 +1,24 @@
-
 <div align="center">
 
-<img src="figures/logo2.jpeg" width="200">
+<img src="figures/logo2.jpeg" alt="ContextHub logo" width="200">
 
-### ContextHub: 面向多 Agent 协作的 <br> 统一上下文管理
+<h1>ContextHub</h1>
 
-基于**文件系统范式**和 **LLM 原生命令**的上下文治理引擎。
-Agent 通过熟悉的文件操作（`ls`、`read`、`grep`、`stat`）经由 `ctx://` URI
-导航和管理记忆、技能、文档和数据湖元数据——
-具备版本控制、可见性边界、变更传播和跨 Agent 共享能力。
+面向多 Agent 协作的上下文管理工具。ContextHub 用统一的 `ctx://` URI 组织记忆、技能、文档和数据湖元数据。
+Agent 可以用 `ls`、`read`、`grep` 和 `stat` 浏览这些内容。FastAPI 和 PostgreSQL（pgvector）
+负责存储、版本追踪、团队可见性和依赖管理。
 
-基于 FastAPI + PostgreSQL 构建。单数据库。无外部向量库。无消息队列。
-
-[English](README.md) | 中文
+[English](README.md) · 中文 · [快速开始](#快速开始-) · [文档](#文档-)
 </div>
+
+本仓库 fork 自 [ContextHub](https://github.com/The-AI-Framework-and-Data-Tech-Lab-HK/ContextHub)。
 
 ---
 
 ## 为什么需要 ContextHub？ 🔎
 
-当多个 AI Agent 协作处理相同的业务实体时，它们的上下文是孤立的、无版本的、互不连通的：
-
-> * **79% 的多 Agent 失败**源于协调问题，而非技术 bug（[Zylos Research, 2026](https://zylos.ai/research/2026-03-09-multi-agent-memory-architectures-shared-isolated-hierarchical)）。
-> * **36.9% 的失败**来自 Agent 间的不一致——忽略、重复或矛盾彼此的工作（[Cemri et al., 2025](https://arxiv.org/abs/2503.13657)）。
-
-这是系统架构层面的结构性缺陷——无法通过提升单个模型的能力来解决。ContextHub 将四类上下文统一在一个治理层下来解决这一问题。
+多个 Agent 协作时，需要查找其他 Agent 的经验、确认自己使用的版本，并及时了解依赖变化。
+ContextHub 为每个 Agent 提供私有空间，也支持在团队内共享上下文、管理可见范围和追踪版本。
 
 ## ContextHub 管理什么？ 📦
 
@@ -76,130 +70,69 @@ Agent 通过熟悉的文件操作（`ls`、`read`、`grep`、`stat`）经由 `ct
 
 ## 快速开始 🚀
 
-### 前置条件
+### 启动本地服务
 
-- **Python 3.12+**
-- **PostgreSQL 16** + **pgvector** 扩展
-
-### 第 1 步：安装 PostgreSQL + pgvector
-
-<details>
-<summary><strong>macOS (Homebrew)</strong></summary>
+需要 Python 3.12+ 和 Docker Compose。仓库内的 Compose 文件会启动带 pgvector 的 PostgreSQL 16。
+使用本机 PostgreSQL 时，参见[本地部署与端到端验证指南](docs/setup/local-setup&end2end-verification-guide-zh.md)。
 
 ```bash
-brew install postgresql@16
-brew install pgvector
-brew services start postgresql@16
-```
-
-</details>
-
-<details>
-<summary><strong>Linux (Ubuntu / Debian)</strong></summary>
-
-```bash
-# 添加 PostgreSQL APT 源
-sudo apt install -y curl ca-certificates
-sudo install -d /usr/share/postgresql-common/pgdg
-sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-  --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
-echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
-  https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
-  | sudo tee /etc/apt/sources.list.d/pgdg.list
-
-sudo apt update
-sudo apt install -y postgresql-16 postgresql-16-pgvector
-sudo systemctl start postgresql
-```
-
-</details>
-
-验证 PostgreSQL 已启动：
-
-```bash
-pg_isready
-# 预期输出: "accepting connections"
-```
-
-### 第 2 步：创建数据库
-
-```bash
-# macOS (Homebrew): psql postgres
-# Linux: sudo -u postgres psql
-psql postgres
-```
-
-在 `psql` 中执行：
-
-```sql
-CREATE USER contexthub WITH PASSWORD 'contexthub' SUPERUSER;
-CREATE DATABASE contexthub OWNER contexthub;
-\c contexthub
-CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-\q
-```
-
-> 需要 `SUPERUSER` 权限，因为 schema 使用了 `FORCE ROW LEVEL SECURITY`。本地开发环境无安全问题。
-
-### 第 3 步：安装并启动 ContextHub
-
-```bash
-git clone https://github.com/The-AI-Framework-and-Data-Tech-Lab-HK/ContextHub.git
+git clone https://github.com/dawnbreaker28/ContextHub.git
 cd ContextHub
 
+docker compose up -d postgres
+docker compose exec postgres pg_isready -h 127.0.0.1 -U contexthub -d contexthub
+```
+
+PostgreSQL 显示 `accepting connections` 后，配置 Python 环境、执行迁移并启动 API。
+
+```bash
+cp .env.example .env
 python3 -m venv .venv
 source .venv/bin/activate
-
-pip install -e ".[dev]"
-pip install greenlet
-pip install -e sdk/
-
-# 执行数据库迁移
+python -m pip install -e . greenlet -e sdk
 alembic upgrade head
-
-# 启动服务
 uvicorn contexthub.main:app --port 8000
 ```
 
-验证：
+另开一个终端运行 `curl http://127.0.0.1:8000/health`，预期返回 `{"status":"ok"}`。
+交互式 API 文档位于 <http://127.0.0.1:8000/docs>。
 
-```bash
-curl http://localhost:8000/health
-# {"status":"ok"}
-```
+### 试用 Python SDK
 
-API 文档：http://localhost:8000/docs
-
-### 第 4 步：使用 Python SDK
+在刚才创建的 Python 环境中运行以下示例。示例中的账号和 Agent 由数据库迁移创建。
 
 ```python
+import asyncio
+
 from contexthub_sdk import ContextHubClient
 
-client = ContextHubClient(base_url="http://localhost:8000", api_key="changeme")
 
-# 存储私有记忆
-memory = await client.add_memory(
-    content="SELECT date_trunc('month', created_at), SUM(amount) FROM orders GROUP BY 1",
-    tags=["sql", "sales"],
-)
+async def main():
+    async with ContextHubClient(
+        url="http://127.0.0.1:8000",
+        api_key="changeme",
+        account_id="acme",
+        agent_id="query-agent",
+    ) as client:
+        memory = await client.memory.add(
+            content="Group monthly sales by order date.",
+            tags=["sql", "sales"],
+        )
+        shared = await client.memory.promote(uri=memory.uri, target_team="engineering/backend")
+        print(memory.uri)
+        print(shared.uri)
 
-# 晋升为团队共享知识
-promoted = await client.promote_memory(uri=memory.uri, target_team="engineering")
 
-# 语义检索所有可见上下文
-results = await client.search("monthly sales summary", top_k=5)
+asyncio.run(main())
 ```
 
-ContextHub 同时可作为 [OpenClaw](https://github.com/anthropics/openclaw) 等 Agent 框架的即插即用 context engine——上下文治理对 Agent 代码完全透明。详见下方[与 OpenClaw 集成](#与-openclaw-集成-)。
-
-完整的端到端 demo 和集成测试，请参阅[本地部署与端到端验证指南](docs/setup/local-setup&end2end-verification-guide-zh.md)。
+脚本先打印私有记忆的 URI，再打印这条记忆在团队空间中的 URI。更多示例见 [SDK 和 API 开发指南](docs/design%20and%20development/development-guide-zh.md)。
 
 ---
 
 ## 与 OpenClaw 集成 🦞
 
-ContextHub 设计为 [OpenClaw](https://github.com/anthropics/openclaw) 的 **context engine**——替换内置引擎，提供企业级上下文治理。
+ContextHub 设计为 [OpenClaw](https://github.com/openclaw/openclaw) 的 **context engine**——替换内置引擎，提供企业级上下文治理。
 
 ```bash
 # 一条命令安装
@@ -221,14 +154,14 @@ pnpm openclaw plugins install -l /path/to/ContextHub/bridge
 
 ```
 组织：engineering/backend ← query-agent        组织：data/analytics ← analysis-agent
-                                                     （同时也是 engineering 成员）
+                                                     （也可读取 engineering/backend 的上下文）
 ```
 
 ```
 1. query-agent 将一个 SQL pattern 存为私有记忆
 
-2. query-agent 晋升到 engineering 团队
-   → ctx://team/engineering/shared_knowledge/monthly-sales-pattern
+2. query-agent 将记忆共享给 engineering/backend
+   → ctx://team/engineering/backend/memories/shared_knowledge/<memory-id>
 
 3. analysis-agent 提问："月度销售额应该怎么查？"
    → ContextHub 通过 assemble() 自动召回已晋升的 pattern

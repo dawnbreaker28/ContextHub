@@ -1,30 +1,26 @@
-
 <div align="center">
 
-<img src="figures/logo2.jpeg" width="200">
+<img src="figures/logo2.jpeg" alt="ContextHub logo" width="200">
 
-### ContextHub: Unified Context Management <br> for Multi-Agent Collaboration
+<h1>ContextHub</h1>
 
-A context-governance engine built on a **filesystem paradigm** with **LLM-native commands**.
-Agents navigate memories, skills, documents, and data-lake metadata through familiar operations
-(`ls`, `read`, `grep`, `stat`) over `ctx://` URIs — with version control, visibility boundaries,
-change propagation, and cross-agent sharing.
+Shared context for collaborating AI agents. ContextHub gives memories, skills, documents, and
+data-lake metadata consistent `ctx://` addresses that agents can browse with `ls`, `read`, `grep`,
+and `stat`. It tracks versions, team visibility, and dependencies using FastAPI and PostgreSQL
+with pgvector.
 
-Built on FastAPI + PostgreSQL. Single database. No external vector store. No message queue.
-
-English | [中文](README_zh.md)
+English · [中文](README_zh.md) · [Quick start](#quick-start-) · [Documentation](#documentation-)
 </div>
+
+Fork of [ContextHub](https://github.com/The-AI-Framework-and-Data-Tech-Lab-HK/ContextHub).
 
 ---
 
 ## Why ContextHub? 🔎
 
-When multiple AI agents collaborate on the same business entities, their contexts are siloed, unversioned, and disconnected:
-
-> * **79% of multi-agent failures** stem from coordination problems, not technical bugs ([Zylos Research, 2026](https://zylos.ai/research/2026-03-09-multi-agent-memory-architectures-shared-isolated-hierarchical)).
-> * **36.9% of failures** come from inter-agent misalignment — agents ignoring, duplicating, or contradicting each other's work ([Cemri et al., 2025](https://arxiv.org/abs/2503.13657)).
-
-These are structural deficits in system architecture — they cannot be fixed by improving individual model capabilities. ContextHub addresses this by unifying four types of context under one governance layer.
+Agents working on the same problem need to find what others have learned, see which version
+they are using, and know when a dependency changes. ContextHub gives each agent a private space
+and lets teams share context with explicit visibility and version history.
 
 ## What Does ContextHub Manage? 📦
 
@@ -76,130 +72,70 @@ All four are managed under a unified `ctx://` URI namespace with the same versio
 
 ## Quick Start 🚀
 
-### Prerequisites
+### Start the local server
 
-- **Python 3.12+**
-- **PostgreSQL 16** with **pgvector** extension
-
-### Step 1: Install PostgreSQL + pgvector
-
-<details>
-<summary><strong>macOS (Homebrew)</strong></summary>
+Use Python 3.12+ and Docker Compose. The bundled Compose file starts PostgreSQL 16 with pgvector.
+For a native PostgreSQL installation, follow the [local setup guide](docs/setup/local-setup&end2end-verification-guide.md).
 
 ```bash
-brew install postgresql@16
-brew install pgvector
-brew services start postgresql@16
-```
-
-</details>
-
-<details>
-<summary><strong>Linux (Ubuntu / Debian)</strong></summary>
-
-```bash
-# Add PostgreSQL APT repository
-sudo apt install -y curl ca-certificates
-sudo install -d /usr/share/postgresql-common/pgdg
-sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
-  --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
-echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
-  https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
-  | sudo tee /etc/apt/sources.list.d/pgdg.list
-
-sudo apt update
-sudo apt install -y postgresql-16 postgresql-16-pgvector
-sudo systemctl start postgresql
-```
-
-</details>
-
-Verify PostgreSQL is running:
-
-```bash
-pg_isready
-# Expected: "accepting connections"
-```
-
-### Step 2: Create Database
-
-```bash
-# macOS (Homebrew): psql postgres
-# Linux: sudo -u postgres psql
-psql postgres
-```
-
-Inside the `psql` shell:
-
-```sql
-CREATE USER contexthub WITH PASSWORD 'contexthub' SUPERUSER;
-CREATE DATABASE contexthub OWNER contexthub;
-\c contexthub
-CREATE EXTENSION IF NOT EXISTS vector;
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-\q
-```
-
-> `SUPERUSER` is required because the schema uses `FORCE ROW LEVEL SECURITY`. This is fine for local development.
-
-### Step 3: Install & Start ContextHub
-
-```bash
-git clone https://github.com/The-AI-Framework-and-Data-Tech-Lab-HK/ContextHub.git
+git clone https://github.com/dawnbreaker28/ContextHub.git
 cd ContextHub
 
+docker compose up -d postgres
+docker compose exec postgres pg_isready -h 127.0.0.1 -U contexthub -d contexthub
+```
+
+When PostgreSQL reports `accepting connections`, prepare the Python environment and start the API.
+
+```bash
+cp .env.example .env
 python3 -m venv .venv
 source .venv/bin/activate
-
-pip install -e ".[dev]"
-pip install greenlet
-pip install -e sdk/
-
-# Run database migrations
+python -m pip install -e . greenlet -e sdk
 alembic upgrade head
-
-# Start the server
 uvicorn contexthub.main:app --port 8000
 ```
 
-Verify:
+Run `curl http://127.0.0.1:8000/health` in a second terminal. The API should return
+`{"status":"ok"}`. The interactive API reference is at <http://127.0.0.1:8000/docs>.
 
-```bash
-curl http://localhost:8000/health
-# {"status":"ok"}
-```
+### Try the Python SDK
 
-API docs available at http://localhost:8000/docs.
-
-### Step 4: Try the Python SDK
+Use the environment above to run this example. The migrations seed the demo account and agent.
 
 ```python
+import asyncio
+
 from contexthub_sdk import ContextHubClient
 
-client = ContextHubClient(base_url="http://localhost:8000", api_key="changeme")
 
-# Store a private memory
-memory = await client.add_memory(
-    content="SELECT date_trunc('month', created_at), SUM(amount) FROM orders GROUP BY 1",
-    tags=["sql", "sales"],
-)
+async def main():
+    async with ContextHubClient(
+        url="http://127.0.0.1:8000",
+        api_key="changeme",
+        account_id="acme",
+        agent_id="query-agent",
+    ) as client:
+        memory = await client.memory.add(
+            content="Group monthly sales by order date.",
+            tags=["sql", "sales"],
+        )
+        shared = await client.memory.promote(uri=memory.uri, target_team="engineering/backend")
+        print(memory.uri)
+        print(shared.uri)
 
-# Promote to team-shared knowledge
-promoted = await client.promote_memory(uri=memory.uri, target_team="engineering")
 
-# Semantic search across all visible contexts
-results = await client.search("monthly sales summary", top_k=5)
+asyncio.run(main())
 ```
 
-ContextHub also integrates directly with agent frameworks like [OpenClaw](https://github.com/anthropics/openclaw) as a drop-in context engine — making context governance transparent to agent code. See [Integration with OpenClaw](#integration-with-openclaw-) below.
-
-For the full E2E demo and integration tests, see [Local Setup & E2E Verification Guide](docs/setup/local-setup&end2end-verification-guide.md).
+The script prints a private memory URI followed by its team-scoped URI. For more examples,
+see the [SDK and API guide](docs/design%20and%20development/development-guide.md).
 
 ---
 
 ## Integration with OpenClaw 🦞
 
-ContextHub is designed as the **context engine** for [OpenClaw](https://github.com/anthropics/openclaw) — replacing its built-in engine with enterprise-grade context governance.
+ContextHub is designed as the **context engine** for [OpenClaw](https://github.com/openclaw/openclaw) — replacing its built-in engine with enterprise-grade context governance.
 
 ```bash
 # One-command install
@@ -221,14 +157,14 @@ pnpm openclaw plugins install -l /path/to/ContextHub/bridge
 
 ```
 Org: engineering/backend  ← query-agent        Org: data/analytics  ← analysis-agent
-                                                     (also engineering member)
+                                                     (also has read access to engineering/backend)
 ```
 
 ```
 1. query-agent stores a SQL pattern as private memory
 
-2. query-agent promotes it to engineering team
-   → ctx://team/engineering/shared_knowledge/monthly-sales-pattern
+2. query-agent shares it with engineering/backend
+   → ctx://team/engineering/backend/memories/shared_knowledge/<memory-id>
 
 3. analysis-agent asks "How to query monthly sales?"
    → ContextHub auto-recalls the promoted pattern via assemble()
